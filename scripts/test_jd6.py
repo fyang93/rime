@@ -272,7 +272,10 @@ class JD6Tests(unittest.TestCase):
             (data / 'chaizi_phz.txt').write_text(
                 '甲\t日丿\t已核对\t合成fixture\n乙\t木\t已核对\t表外字须纯音\n'
                 '丙\t\t待补\t待核对\n', encoding='utf-8')
-            (data / 'custom.dict.yaml').write_text('---\nname: custom\n...\n', encoding='utf-8')
+            (data / 'custom.dict.yaml').write_text(
+                '---\nname: custom\n...\n'
+                'up甲\tup jia\n甲A\tjia a\n甲A甲\tjia a jia\n乙A\tyi a\n',
+                encoding='utf-8')
             (data / 'fix.dict.yaml').write_text('---\nname: fix\n...\n乙\tye\t120\n', encoding='utf-8')
             for name in ('jichu', 'cuoyin', 'duoyin', 'diming', 'mingren', 'yiren'):
                 (data / f'wanxiang/{name}.lite.dict.yaml').write_text(
@@ -288,6 +291,14 @@ class JD6Tests(unittest.TestCase):
             words = (output / 'dicts/jichu.lite.dict.yaml').read_text()
             self.assertEqual([line for line in words.splitlines() if '\t' in line],
                              ['甲乙\tjw;op yi;\t9'])
+            custom = (output / 'dicts/custom.dict.yaml').read_text()
+            self.assertEqual([line for line in custom.splitlines() if '\t' in line], [
+                'up甲\tupjw;op\t10000',
+                '甲A\tjwa;op\t10000',
+                '甲A甲\tjwajw\t10000',
+                '甲A甲\tjw;op ajw;op\t10000',
+                '乙A\tyia\t10000',
+            ])
 
     def test_generated_dictionaries_are_current_and_rare_chars_are_sound_only(self):
         with tempfile.TemporaryDirectory() as folder:

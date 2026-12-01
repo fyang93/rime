@@ -108,6 +108,30 @@ with open(zrm_path, encoding='utf-8') as f:
     zrm_phones[char].append(yin)
     zrm_codes.setdefault(char, xing) # 别名中保留首个 o/p 码作为词库规范码
 
+def mixed_codes(chars, phones):
+  # 把英文字母并入相邻的汉字音节，形码仍跟在对应的汉字音码之后。
+  sounds, shapes = [], []
+  prefix = ''
+  for char, phone in zip(chars, phones, strict=True):
+    if is_en(char):
+      prefix += phone
+    else:
+      sounds.append(prefix + to_double(phone))
+      shapes.append(zrm_codes.get(char, ''))
+      prefix = ''
+
+  if not sounds:
+    return [prefix]
+  sounds[-1] += prefix  # 末尾英文并入最后一个音节，如「大A」→ daa;apd
+  if not any(shapes):
+    return [''.join(sounds)]
+
+  shaped = ' '.join(f'{sound};{shape}' if shape else sound
+                    for sound, shape in zip(sounds, shapes, strict=True))
+  # 单音节由 speller 派生纯音码；多音节另保留旧的整词纯音码和预编辑显示。
+  return [shaped] if len(sounds) == 1 else [''.join(sounds), shaped]
+
+
 def convert_pinyin(infile, outfile, override_freq=None):
   with open(infile, encoding='utf-8') as f1, open(outfile, 'w', encoding='utf-8') as f2:
     for line in f1:
@@ -121,25 +145,20 @@ def convert_pinyin(infile, outfile, override_freq=None):
       if len(chars) < 1:  # 排除单字
         continue
 
-      if any(is_en(char) for char in chars): # 存在英语
-        doubled = (phone if is_en(char) else to_double(phone) for char,phone in zip(chars, phones)) # 存在英语的时候加形码会导致输入框提示异常
-        doubled_code = ''.join(doubled)
-      # elif all((char in zrm_phones and to_double(phone) in zrm_phones[char]) for char,phone in zip(chars, phones)):
+      if any(is_en(char) for char in chars):
+        codes = mixed_codes(chars, phones)
       elif all(char in zrm_phones for char in chars):
-        doubled = (phone if is_en(char) else to_double(phone) + ';' + zrm_codes[char] for char,phone in zip(chars, phones))
-        # doubled = (phone if is_en(char) else to_double(phone) for char,phone in zip(chars, phones))
-        doubled_code = ' '.join(doubled)
+        codes = [' '.join(to_double(phone) + ';' + zrm_codes[char]
+                          for char, phone in zip(chars, phones))]
       else: # 存在不在字表中的字符
         continue
 
-      if len(parts) < 3:
-        if override_freq:
-          f2.write(''.join(chars) + '\t' + doubled_code + '\t' + str(override_freq) + '\n')
-        else:
-          f2.write(''.join(chars) + '\t' + doubled_code + '\n')
-      else:
-        freq = parts[2]
-        f2.write(''.join(chars) + '\t' + doubled_code + '\t' + freq + '\n')
+      freq = parts[2] if len(parts) >= 3 else override_freq
+      for code in codes:
+        fields = [''.join(chars), code]
+        if freq is not None:
+          fields.append(str(freq))
+        f2.write('\t'.join(fields) + '\n')
 # --- former notebook cell 9 ---
 convert_pinyin('./dicts/custom.dict.yaml', '../dicts/custom.dict.yaml', override_freq=10000)
 convert_pinyin(FIX, '../dicts/fix.dict.yaml')
