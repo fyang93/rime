@@ -8,7 +8,7 @@ local SPELLING_TYPES = { phrase = true, user_phrase = true, sentence = true, com
 local PROMOTE_SCAN = 10
 -- 本地改动：靠形码改对的整句，最长记几个字（同万象 max_word_length）。
 local SHAPE_PHRASE_MAX = 7
--- 本地改动：在前若干候选中把形码完整命中的单字提前。
+-- 本地改动：在前若干候选中，按完整形码、形码前缀的顺序提前单字。
 local SHAPE_SCAN = 50
 
 local function clear_comment_cache(env)
@@ -193,28 +193,40 @@ function AP.func(input, env)
         yield(cand)
     end
 
-    -- 本地改动：「音节;形码」输入时，形码完整命中的单字排到前缀命中之前，
-    -- 前缀命中的候选照常保留（日根 o/e 视为同一码）。
+    -- 本地改动：单个双拼音节加非空形码时，完整命中单字 > 前缀命中单字 > 其他。
+    -- 只提前覆盖整段输入且音码匹配的单字；jj 为无读音查形码入口。
+    -- 各组保留原顺序；日根 o/e、丿 p/s 视为同一码。
     local f, s, c = input:iter()
     local function next_cand()
         c = f(s, c)
         return c
     end
     local source = next_cand
-    local shape = (env.engine.context.input or ""):match("^%a+;(%a+)$")
+    local raw_input = env.engine.context.input or ""
+    local sound, shape = raw_input:match("^(%a%a);(%a+)$")
     if shape then
-        shape = shape:gsub("e", "o")
-        local exact, others = {}, {}
+        local function normalize(code)
+            return (code:gsub("e", "o"):gsub("s", "p"))
+        end
+        shape = normalize(shape)
+        local exact, prefixes, others = {}, {}, {}
         for _ = 1, SHAPE_SCAN do
             local cand = next_cand()
             if not cand then break end
-            local code = (cand.comment or ""):match("^%a+;(%a*)$")
-            if code and utf8.len(cand.text) == 1 and code:gsub("e", "o") == shape then
+            local code_sound, code = (cand.comment or ""):match("^(%a+);(%a+)$")
+            local matched = code and (code_sound == sound or sound == "jj")
+                and utf8.len(cand.text) == 1 and cand.start == 0 and cand._end == #raw_input
+                and SPELLING_TYPES[cand:get_genuine().type]
+            code = code and normalize(code)
+            if matched and code == shape then
                 exact[#exact + 1] = cand
+            elseif matched and code:sub(1, #shape) == shape then
+                prefixes[#prefixes + 1] = cand
             else
                 others[#others + 1] = cand
             end
         end
+        for _, cand in ipairs(prefixes) do exact[#exact + 1] = cand end
         for _, cand in ipairs(others) do exact[#exact + 1] = cand end
         local i = 0
         source = function()
